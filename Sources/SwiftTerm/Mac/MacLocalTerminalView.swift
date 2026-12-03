@@ -298,6 +298,29 @@ open class LocalProcessTerminalView: TerminalView, TerminalViewDelegate {
         adapter.updateWindowSize(getWindowSize())
     }
 
+    /// Scape fork (IT-1149 S2.4): sends user input somewhere other than this
+    /// view's ``LocalProcess``.
+    ///
+    /// `setup()` points the view's input sender at the local process. A host
+    /// whose child runs elsewhere (a session host that streams this view its
+    /// output) never starts that process, so without this every keystroke and
+    /// text commit (`keyDown`, `insertText`, ``send(data:)``) would reach an
+    /// unstarted process and be refused. Only the delivery is replaced: the
+    /// input sender still registers the input with the terminal and still
+    /// runs its UI effects (the caret kept in view, the blink reset), exactly
+    /// as before.
+    ///
+    /// Bytes the terminal itself sends do not come here: a paste (the
+    /// terminal encodes it, bracketed or not) and mouse and focus reports
+    /// reach ``send(source:data:)`` on the main actor, which a subclass
+    /// overrides to send them to the same place.
+    ///
+    /// The sink is `@Sendable` and may be called off the main thread.
+    @MainActor
+    public func replaceInputDelivery(_ deliver: @escaping @Sendable ([UInt8]) -> Void) {
+        inputSender.replaceDelivery(deliver)
+    }
+
     /// Installs a notification that runs on the process parse thread after an
     /// output batch is applied. The handler receives no mutable terminal state
     /// and must return quickly.
