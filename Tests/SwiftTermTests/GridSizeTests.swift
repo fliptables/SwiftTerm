@@ -78,6 +78,77 @@ struct GridSizeTests {
         #expect(one.cols >= 1 && one.rows >= 1)
     }
 
+    @Test func gridSizeNeverTrapsOnASizeThatIsNotAFinitePositiveNumber() throws {
+        let view = try makeView()
+        let sizes: [CGSize] = [
+            CGSize(width: CGFloat.nan, height: 200), CGSize(width: 400, height: CGFloat.nan),
+            CGSize(width: CGFloat.infinity, height: 200), CGSize(width: 400, height: -CGFloat.infinity),
+            CGSize(width: -400, height: 200), CGSize(width: 400, height: -200), CGSize(width: -1, height: -1),
+        ]
+        for size in sizes {
+            #expect(view.gridSize(for: size) == nil, "\(size)")
+        }
+    }
+
+    @Test func applyGridIgnoresAGridUnderOneColumnOrOneRow() throws {
+        let view = try makeView()
+        view.withTerminal { $0.feed(text: "\u{1b}[4h\u{1b}[?1h") }
+        view.applyGrid(cols: 33, rows: 11)
+        func state() -> [Int] {
+            view.withTerminal { [$0.cols, $0.rows, $0.insertMode ? 1 : 0, $0.applicationCursor ? 1 : 0] }
+        }
+        let before = state()
+        #expect(before == [33, 11, 1, 1])
+        for (cols, rows) in [(0, 10), (10, 0), (-1, -1)] {
+            view.applyGrid(cols: cols, rows: rows)
+            #expect(state() == before, "applyGrid(\(cols), \(rows)) is a no-op")
+        }
+    }
+
+    /// A view whose frames are driven by hand: the tick source starts when the
+    /// view asks for a draw.
+    private func makeDrivenView() throws -> (TerminalView, ManualTickSource, FrameDriver) {
+        let view = try makeView()
+        view.frameDriver.invalidate()
+        let source = ManualTickSource()
+        let driver = FrameDriver(tickSource: source)
+        view.frameDriver = driver
+        return (view, source, driver)
+    }
+
+    private func drainMainQueue() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    @Test func applyGridAsksForADrawOnlyForANewGrid() async throws {
+        let (view, source, driver) = try makeDrivenView()
+        // Whatever the view's setup asked for runs first, and the driver ticks
+        // until it is idle and stops: the counts below start from there.
+        await drainMainQueue()
+        driver.onTick = {}
+        func settle() async {
+            for _ in 0..<1_000 where source.isRunning {
+                source.tick()
+                await drainMainQueue()
+            }
+        }
+        await settle()
+        #expect(!source.isRunning, "the driver went idle")
+        let current = grid(view)
+        let baseline = source.startCount
+
+        view.applyGrid(cols: current.cols, rows: current.rows)
+        await drainMainQueue()
+        #expect(source.startCount == baseline, "an unchanged grid asks for no draw")
+
+        view.applyGrid(cols: current.cols + 7, rows: current.rows + 3)
+        await drainMainQueue()
+        #expect(source.startCount == baseline + 1, "a new grid asks for one draw")
+        driver.shutdown()
+    }
+
     @Test func applyGridResizesToTheGivenGridPastResizeSuspended() throws {
         let view = try makeView()
         view.resizeSuspended = true

@@ -2084,6 +2084,13 @@ extension TerminalView {
         if size.width == 0 && size.height == 0 {
             return nil
         }
+        // A public entry point: a size or a cell that is not a finite positive
+        // number gives no grid, never a trap in the Int conversion.
+        let cell: CGSize? = cellDimension
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              let cell, cell.width > 0, cell.height > 0 else {
+            return nil
+        }
         let grid = gridDimensions(for: size)
         guard grid.cols >= 1, grid.rows >= 1 else { return nil }
         return grid
@@ -2104,6 +2111,9 @@ extension TerminalView {
     ///   modes belong to the child's stream.
     public func applyGrid (cols: Int, rows: Int)
     {
+        // The grid comes from outside the view: under one column or one row is
+        // a no-op, never a resize.
+        guard cols >= 1, rows >= 1 else { return }
         let cellPixels = currentCellPixelSize()
         var didResize = false
         withTerminal { terminal in
@@ -2125,6 +2135,8 @@ extension TerminalView {
         if didResize {
             accessibility.invalidate ()
             updateScroller()
+            // The redraw request queueSizeChange makes for a new grid.
+            frameDriver?.markDirty()
         }
     }
 
