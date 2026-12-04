@@ -97,6 +97,18 @@ final class UpstreamOnlyAddsTests {
                 reason: "autoscroll: same block (calculateMouseHitLocked inside the lock); offered upstream: IT-2023"),
         Allowed(file: "Sources/SwiftTerm/Mac/MacTerminalView.swift", line: 2910, hash: "de866c9d",
                 reason: "autoscroll: same block (dragExtend inside the lock); offered upstream: IT-2023"),
+
+        // IT-1149 S2.4 F1 (keystone28, 4 Dec): the frame-to-grid arithmetic lives in ONE place,
+        // `gridDimensions(for:)`, which the public `gridSize(for:)` reports and both resize paths call, so the grid a
+        // passive host asks for can't drift from the grid this view would apply. A copy beside them could.
+        Allowed(file: "Sources/SwiftTerm/Apple/AppleTerminalView.swift", line: 2012, hash: "5025b4ca",
+                reason: "F1: queueSizeChange's rows come from gridDimensions(for:), the one copy of the arithmetic gridSize(for:) reports; Scape-only (IT-1149 S2.4)"),
+        Allowed(file: "Sources/SwiftTerm/Apple/AppleTerminalView.swift", line: 2013, hash: "7d71b38d",
+                reason: "F1: same call, queueSizeChange's columns; Scape-only (IT-1149 S2.4)"),
+        Allowed(file: "Sources/SwiftTerm/Apple/AppleTerminalView.swift", line: 2030, hash: "5025b4ca",
+                reason: "F1: processSizeChange's rows come from gridDimensions(for:), the one copy of the arithmetic gridSize(for:) reports; Scape-only (IT-1149 S2.4)"),
+        Allowed(file: "Sources/SwiftTerm/Apple/AppleTerminalView.swift", line: 2031, hash: "7d71b38d",
+                reason: "F1: same call, processSizeChange's columns; Scape-only (IT-1149 S2.4)"),
     ]
 
     // MARK: the rule
