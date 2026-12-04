@@ -2016,8 +2016,7 @@ extension TerminalView {
         if newSize.width == 0 && newSize.height == 0 {
             return
         }
-        let newRows = Int (newSize.height / cellDimension.height)
-        let newCols = Int (getEffectiveWidth (size: newSize) / cellDimension.width)
+        let (newCols, newRows) = gridDimensions(for: newSize)
 
         renderOwner.mailbox.queueSize(cols: newCols, rows: newRows)
         frameDriver?.markDirty()
@@ -2035,8 +2034,7 @@ extension TerminalView {
         if newSize.width == 0 && newSize.height == 0 {
             return false
         }
-        let newRows = Int (newSize.height / cellDimension.height)
-        let newCols = Int (getEffectiveWidth (size: newSize) / cellDimension.width)
+        let (newCols, newRows) = gridDimensions(for: newSize)
         let cellPixels = currentCellPixelSize()
         
         var didResize = false
@@ -2063,6 +2061,71 @@ extension TerminalView {
             return true
         }
         return false
+    }
+
+    /// Scape fork (IT-1149 S2.4, F1): the grid a frame of `size` holds, as
+    /// `processSizeChange` and `queueSizeChange` compute it. Both call this,
+    /// so the arithmetic lives in one place.
+    func gridDimensions (for size: CGSize) -> (cols: Int, rows: Int)
+    {
+        (cols: Int (getEffectiveWidth (size: size) / cellDimension.width),
+         rows: Int (size.height / cellDimension.height))
+    }
+
+    /// Scape fork (IT-1149 S2.4, F1): the grid a frame of `size` would hold,
+    /// without resizing anything. `nil` for a zero size or a grid under one
+    /// column or one row, so a degenerate grid is never reported.
+    ///
+    /// For a host whose terminal mirrors a child that runs elsewhere: it keeps
+    /// `resizeSuspended` set, asks the child's owner for this grid, and applies
+    /// the grid the owner answers with `applyGrid(cols:rows:)`.
+    public func gridSize (for size: CGSize) -> (cols: Int, rows: Int)?
+    {
+        if size.width == 0 && size.height == 0 {
+            return nil
+        }
+        let grid = gridDimensions(for: size)
+        guard grid.cols >= 1, grid.rows >= 1 else { return nil }
+        return grid
+    }
+
+    /// Scape fork (IT-1149 S2.4, F1): resizes the terminal to `cols` x `rows`
+    /// with the view work `processSizeChange` does for a new grid (the
+    /// selection cleared, search and accessibility invalidated, the scroller
+    /// updated; only the pixel geometry refreshed when the grid is unchanged).
+    ///
+    /// It differs from `processSizeChange` on purpose:
+    /// - no frame arithmetic: the grid is given;
+    /// - it ignores `resizeSuspended`, which such a host keeps set so its frame
+    ///   never resizes the terminal;
+    /// - it does not call the delegate's `sizeChanged`: the grid came from the
+    ///   child's owner, and reporting it back would ask the owner for it again;
+    /// - no `softReset`, unlike the public `resize(cols:rows:)`: the terminal's
+    ///   modes belong to the child's stream.
+    public func applyGrid (cols: Int, rows: Int)
+    {
+        let cellPixels = currentCellPixelSize()
+        var didResize = false
+        withTerminal { terminal in
+            if cols != terminal.cols || rows != terminal.rows {
+                selection.active = false
+                terminal.resize(
+                    cols: cols,
+                    rows: rows,
+                    cellWidth: cellPixels.width,
+                    cellHeight: cellPixels.height)
+                search.invalidate ()
+                didResize = true
+            } else {
+                terminal.updatePixelGeometry(
+                    cellWidth: cellPixels.width,
+                    cellHeight: cellPixels.height)
+            }
+        }
+        if didResize {
+            accessibility.invalidate ()
+            updateScroller()
+        }
     }
 
     func refreshCachedViewState ()
